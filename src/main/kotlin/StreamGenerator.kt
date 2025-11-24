@@ -1,0 +1,78 @@
+@file:OptIn(ExperimentalTime::class)
+
+package org.logstorm
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.flow
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
+import kotlinx.datetime.toLocalDateTime
+import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+
+fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
+
+fun generateLogStream(): Flow<String> = flow {
+    val pid = 1000
+
+    while (true) {
+        delay(Random.nextLong(5, 50))
+
+        val logLine = when (Random.nextInt(1, 101)) {
+            in 1..80 -> generateNoise(pid)
+            in 81..90 -> generateJank()
+            in 91..95 -> generateBatteryEvent()
+            else -> {
+                emitCrashLoop()
+                continue
+            }
+        }
+
+        if (logLine.isNotEmpty()) emit(logLine)
+    }
+}
+
+fun formatLog(level: String, tag: String, msg: String, pid: Int = Random.nextInt(1000, 9999)): String {
+    val tid = pid + Random.nextInt(1, 20)
+    return "${now()} $pid $tid $level %-15s : $msg".format(tag)
+}
+
+fun generateNoise(basePid: Int): String {
+    val tags = listOf("WifiService", "AudioFlinger", "PackageManager", "LocationManager")
+    val msgs = listOf("scan complete", "buffer underrun", "package installed", "location update received")
+
+    return formatLog("I", tags.random(), msgs.random(), pid = basePid + Random.nextInt(0, 500))
+}
+
+fun generateJank(): String {
+    val droppedFrames = Random.nextInt(30, 120)
+    return formatLog(
+        "W",
+        "Choreographer",
+        "Skipped $droppedFrames frames! The application may be doing too much work on its main thread."
+    )
+}
+
+fun generateBatteryEvent(): String {
+    return formatLog("D", "PowerManagerService", "acquireWakeLock flags=0x1 tag=\"KeepAlive\"")
+}
+
+suspend fun FlowCollector<String>.emitCrashLoop() {
+    val crashingPid = Random.nextInt(5000, 9000)
+    val packageName = "com.google.android.maps"
+
+    repeat(5) {
+        val log = formatLog(
+            "F",
+            "AndroidRuntime",
+            "FATAL EXCEPTION: main Process: $packageName, PID: $crashingPid",
+            pid = crashingPid
+        )
+        emit(log)
+        delay(10)
+    }
+    emit(formatLog("I", "ActivityManager", "Process $packageName (pid $crashingPid) has died", pid = 1000))
+}

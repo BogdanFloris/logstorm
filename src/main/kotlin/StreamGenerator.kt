@@ -9,29 +9,40 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
 import kotlinx.datetime.toLocalDateTime
+import org.logstorm.emitCrashLoop
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
 
-fun generateLogStream(): Flow<String> = flow {
+fun generateLogStream(rate: Rate): Flow<String> = flow {
+    val targetRate = rate.logsPerSecond
+    val batchSize = (targetRate / 1000).coerceAtLeast(1)
+    val interval = 1L
     val pid = 1000
 
     while (true) {
-        delay(Random.nextLong(5, 50))
+        val loopStart = System.currentTimeMillis()
 
-        val logLine = when (Random.nextInt(1, 101)) {
-            in 1..80 -> generateNoise(pid)
-            in 81..90 -> generateJank()
-            in 91..95 -> generateBatteryEvent()
-            else -> {
-                emitCrashLoop()
-                continue
+        repeat(batchSize) repeat@{
+            val logLine = when (Random.nextInt(1, 101)) {
+                in 1..80 -> generateNoise(pid)
+                in 81..90 -> generateJank()
+                in 91..95 -> generateBatteryEvent()
+                else -> {
+                    emitCrashLoop()
+                    return@repeat
+                }
             }
+
+            if (logLine.isNotEmpty()) emit(logLine)
         }
 
-        if (logLine.isNotEmpty()) emit(logLine)
+        val elapsed = System.currentTimeMillis() - loopStart
+        val timeToWait = interval - elapsed
+        if (timeToWait > 0) delay(timeToWait)
+
     }
 }
 

@@ -24,39 +24,33 @@ val Int.ms: Duration
 fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
 
 fun generateLogStream(rate: Rate, duration: Duration): Flow<String> = flow {
-    val targetRate = rate.logsPerSecond
-    val batchSize = (targetRate / 1000).coerceAtLeast(1)
-    val interval = 1L
-    val pid = 1000
-    val start = System.currentTimeMillis()
+    val frameRateMs = 50L
+    val batchSize = (rate.logsPerSecond * frameRateMs / 1000).toInt().coerceAtLeast(1)
+    val startTime = System.currentTimeMillis()
 
     while (true) {
-        val loopStart = System.currentTimeMillis()
+        val frameStart = System.currentTimeMillis()
+        if (frameStart - startTime > duration.ms) break
 
-        repeat(batchSize) repeat@{
+        repeat(batchSize) {
             val logLine = when (Random.nextInt(1, 101)) {
-                in 1..80 -> generateNoise(pid)
+                in 1..80 -> generateNoise(1000)
                 in 81..90 -> generateJank()
                 in 91..96 -> generateBatteryEvent()
-                in 97..98 -> generateError(pid)
+                in 97..98 -> generateError(1000)
                 else -> {
                     emitCrashLoop()
                     return@repeat
                 }
             }
-
             if (logLine.isNotEmpty()) emit(logLine)
         }
 
-        val loopEnd = System.currentTimeMillis()
-        if (loopEnd - start > duration.ms) {
-            break
+        val workTime = System.currentTimeMillis() - frameStart
+        val delayTime = frameRateMs - workTime
+        if (delayTime > 0) {
+            delay(delayTime)
         }
-
-        val elapsed = loopEnd - loopStart
-        val timeToWait = interval - elapsed
-        if (timeToWait > 0) delay(timeToWait)
-
     }
 }
 

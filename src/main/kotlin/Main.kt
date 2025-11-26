@@ -1,40 +1,68 @@
 package org.logstorm
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 
 
-data class Rate(val logsPerSecond: Int)
-
-val Int.perSecond: Rate
-    get() = Rate(this)
-
 class LogStormEngine {
-    var sourceFlow: Flow<String>? = null
+    private var sourceFlow: Flow<String>? = null
+    private var filterPredicates = mutableListOf<(LogEntry) -> Boolean>()
+    private var alertActions = mutableListOf<(LogEntry) -> Unit>()
 
     fun source(block: () -> Flow<String>) {
         this.sourceFlow = block()
     }
-}
 
-fun logStorm(block: LogStormEngine.() -> Unit): Flow<String> {
-    val engine = LogStormEngine()
-    engine.block()
-    return engine.sourceFlow ?: throw IllegalStateException("Source not configured")
-}
+    fun filter(predicate: (LogEntry) -> Boolean) {
+        filterPredicates.add(predicate)
+    }
 
-fun main(): Unit = runBlocking {
-    val pipeline = logStorm {
-        source {
-            generateLogStream(rate = 1000.perSecond)
+    fun alertOn(level: LogLevel, action: (LogEntry) -> Unit) {
+        alertActions.add { entry ->
+            if (entry.level == level) action(entry)
         }
     }
 
-    pipeline
-        .map { line -> LogEntry.parse(line) }
-        .filter { it != null }
-        .map { it!! }
-        .collect { entry -> println(entry) }
+    suspend fun start() {
+        val flow = this.sourceFlow ?: throw IllegalStateException("Source not configured")
+
+        val combinedPredicate: (LogEntry) -> Boolean =
+            if (filterPredicates.isEmpty()) ({ true })                      // no filters => pass-through
+            else ({ entry -> filterPredicates.all { it(entry) } })
+
+        flow
+            .mapNotNull { LogEntry.parse(it) }
+            .filter(combinedPredicate)
+            .onEach { entry -> alertActions.forEach { action -> action(entry) } }
+            .collect()
+    }
+}
+
+fun logStorm(block: LogStormEngine.() -> Unit): LogStormEngine {
+    val engine = LogStormEngine()
+    engine.block()
+    return engine
+}
+
+fun main(): Unit = runBlocking {
+    logStorm {
+        source {
+            generateLogStream(rate = 1000.perSecond)
+        }
+
+        filter { it.level >= LogLevel.WARN }
+
+        alertOn(LogLevel.FATAL) {
+            log -> println("CRITICAL ALERT: ${log.message}")
+        }
+
+        alertOn(LogLevel.ERROR) {
+                log -> println("Error detected: ${log.message}")
+        }
+
+    }.start()
 }

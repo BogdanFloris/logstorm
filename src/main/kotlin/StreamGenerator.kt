@@ -13,6 +13,11 @@ import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
+data class Rate(val logsPerSecond: Int)
+
+val Int.perSecond: Rate
+    get() = Rate(this)
+
 fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
 
 fun generateLogStream(rate: Rate): Flow<String> = flow {

@@ -24,35 +24,47 @@ val Int.ms: Duration
 fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
 
 fun generateLogStream(rate: Rate, duration: Duration): Flow<String> = flow {
-    val frameRateMs = 50L
-    val batchSize = (rate.logsPerSecond * frameRateMs / 1000).toInt().coerceAtLeast(1)
-    val startTime = System.currentTimeMillis()
+    val logsPerSecond = rate.logsPerSecond.toLong()
+    val maxLogs = (logsPerSecond * duration.ms / 1000)
+    val startNano = System.nanoTime()
+    var logsEmitted: Long = 0
 
-    while (true) {
-        val frameStart = System.currentTimeMillis()
-        if (frameStart - startTime > duration.ms) break
+    while (logsEmitted < maxLogs) {
+        val currentNano = System.nanoTime()
+        val elapsedNano = currentNano - startNano
+        val elapsedMs = elapsedNano / 1_000_000
 
-        repeat(batchSize) {
-            val logLine = when (Random.nextInt(1, 101)) {
-                in 1..80 -> generateNoise(1000)
-                in 81..90 -> generateJank()
-                in 91..96 -> generateBatteryEvent()
-                in 97..98 -> generateError(1000)
-                else -> {
-                    emitCrashLoop()
-                    return@repeat
+        val targetLogs = ((logsPerSecond * elapsedMs) / 1000).coerceAtMost(maxLogs)
+        if (logsEmitted < targetLogs) {
+            while (logsEmitted < targetLogs && logsEmitted < maxLogs) {
+                val generatedCount = when (Random.nextInt(1, 101)) {
+                    in 1..80 -> {
+                        emit(generateNoise(1000)); 1
+                    }
+
+                    in 81..90 -> {
+                        emit(generateJank()); 1
+                    }
+
+                    in 91..96 -> {
+                        emit(generateBatteryEvent()); 1
+                    }
+
+                    in 97..98 -> {
+                        emit(generateError(1000)); 1
+                    }
+
+                    else -> emitCrashLoop()
                 }
+                logsEmitted += generatedCount
             }
-            if (logLine.isNotEmpty()) emit(logLine)
-        }
 
-        val workTime = System.currentTimeMillis() - frameStart
-        val delayTime = frameRateMs - workTime
-        if (delayTime > 0) {
-            delay(delayTime)
+        } else {
+            delay(1)
         }
     }
 }
+
 
 fun formatLog(level: String, tag: String, msg: String, pid: Int = Random.nextInt(1000, 9999)): String {
     val tid = pid + Random.nextInt(1, 20)
@@ -84,9 +96,10 @@ fun generateBatteryEvent(): String {
     return formatLog("D", "PowerManagerService", "acquireWakeLock flags=0x1 tag=\"KeepAlive\"")
 }
 
-suspend fun FlowCollector<String>.emitCrashLoop() {
+suspend fun FlowCollector<String>.emitCrashLoop(): Int {
     val crashingPid = Random.nextInt(5000, 9000)
     val packageName = "com.google.android.maps"
+    var logsSent = 0
 
     repeat(5) {
         val log = formatLog(
@@ -95,8 +108,11 @@ suspend fun FlowCollector<String>.emitCrashLoop() {
             "FATAL EXCEPTION: main Process: $packageName, PID: $crashingPid",
             pid = crashingPid
         )
+        logsSent++
         emit(log)
         delay(10)
     }
     emit(formatLog("I", "ActivityManager", "Process $packageName (pid $crashingPid) has died", pid = 1000))
+    logsSent++
+    return logsSent
 }

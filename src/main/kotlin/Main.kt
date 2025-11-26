@@ -1,8 +1,11 @@
 package org.logstorm
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
@@ -46,6 +49,8 @@ class LogStormEngine {
             else ({ entry -> filterPredicates.all { it(entry) } })
 
         flow
+            .flowOn(Dispatchers.Default)
+            .buffer(2000)
             .mapNotNull { LogEntry.parse(it) }
             .onEach { entry ->
                 count++

@@ -13,6 +13,7 @@ class LogStormEngine {
     private var filterPredicates = mutableListOf<(LogEntry) -> Boolean>()
     private var alertActions = mutableListOf<(LogEntry) -> Unit>()
     private var inspectActions = mutableListOf<(LogEntry, Int) -> Unit>()
+    private var finalActions = mutableListOf<(LogStormEngine) -> Unit>()
     var count = 0
 
     fun source(block: () -> Flow<String>) {
@@ -33,6 +34,10 @@ class LogStormEngine {
         inspectActions.add(action)
     }
 
+    fun finally(action: (LogStormEngine) -> Unit) {
+        finalActions.add(action)
+    }
+
     suspend fun start() {
         val flow = this.sourceFlow ?: throw IllegalStateException("Source not configured")
 
@@ -51,6 +56,8 @@ class LogStormEngine {
                 alertActions.forEach { action -> action(entry) }
             }
             .collect()
+
+        finalActions.forEach { action -> action(this) }
     }
 }
 
@@ -74,6 +81,7 @@ fun main(): Unit = runBlocking {
         alertOn(LogLevel.ERROR) { log ->
             println("Error detected: ${log.message}")
         }
+        finally { println("FINAL LOG COUNT: $count") }
 
     }.start()
 }

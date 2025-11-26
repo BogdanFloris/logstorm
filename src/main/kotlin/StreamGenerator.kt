@@ -37,7 +37,8 @@ fun generateLogStream(rate: Rate, duration: Duration): Flow<String> = flow {
             val logLine = when (Random.nextInt(1, 101)) {
                 in 1..80 -> generateNoise(pid)
                 in 81..90 -> generateJank()
-                in 91..95 -> generateBatteryEvent()
+                in 91..96 -> generateBatteryEvent()
+                in 97..98 -> generateError(pid)
                 else -> {
                     emitCrashLoop()
                     return@repeat
@@ -64,11 +65,16 @@ fun formatLog(level: String, tag: String, msg: String, pid: Int = Random.nextInt
     return "${now()} $pid $tid $level %-15s : $msg".format(tag)
 }
 
-fun generateNoise(basePid: Int): String {
-    val tags = listOf("WifiService", "AudioFlinger", "PackageManager", "LocationManager")
-    val msgs = listOf("scan complete", "buffer underrun", "package installed", "location update received")
+val tags = listOf("WifiService", "AudioFlinger", "PackageManager", "LocationManager")
 
+fun generateNoise(basePid: Int): String {
+    val msgs = listOf("scan complete", "buffer underrun", "package installed", "location update received")
     return formatLog("I", tags.random(), msgs.random(), pid = basePid + Random.nextInt(0, 500))
+}
+
+fun generateError(basePid: Int): String {
+    val msgs = listOf("failed to connect", "unsufficient memory", "package failed to install", "failed to get location")
+    return formatLog("E", tags.random(), msgs.random(), pid = basePid + Random.nextInt(0, 500))
 }
 
 fun generateJank(): String {

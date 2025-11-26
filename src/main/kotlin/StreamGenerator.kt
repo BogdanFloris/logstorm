@@ -14,17 +14,21 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 data class Rate(val logsPerSecond: Int)
+data class Duration(val ms: Int)
 
 val Int.perSecond: Rate
     get() = Rate(this)
+val Int.ms: Duration
+    get() = Duration(this)
 
 fun now(): String = Clock.System.now().toLocalDateTime(TimeZone.UTC).format(dateTimeFormat)
 
-fun generateLogStream(rate: Rate): Flow<String> = flow {
+fun generateLogStream(rate: Rate, duration: Duration): Flow<String> = flow {
     val targetRate = rate.logsPerSecond
     val batchSize = (targetRate / 1000).coerceAtLeast(1)
     val interval = 1L
     val pid = 1000
+    val start = System.currentTimeMillis()
 
     while (true) {
         val loopStart = System.currentTimeMillis()
@@ -43,7 +47,12 @@ fun generateLogStream(rate: Rate): Flow<String> = flow {
             if (logLine.isNotEmpty()) emit(logLine)
         }
 
-        val elapsed = System.currentTimeMillis() - loopStart
+        val loopEnd = System.currentTimeMillis()
+        if (loopEnd - start > duration.ms) {
+            break
+        }
+
+        val elapsed = loopEnd - loopStart
         val timeToWait = interval - elapsed
         if (timeToWait > 0) delay(timeToWait)
 

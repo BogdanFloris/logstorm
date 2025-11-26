@@ -51,17 +51,17 @@ fun logStorm(block: LogStormEngine.() -> Unit): LogStormEngine {
 fun main(): Unit = runBlocking {
     logStorm {
         source {
-            generateLogStream(rate = 1000.perSecond)
+            generateLogStream(rate = 1_000.perSecond, duration = 10_000.ms)
         }
 
         filter { it.level >= LogLevel.WARN }
 
-        alertOn(LogLevel.FATAL) {
-            log -> println("CRITICAL ALERT: ${log.message}")
+        alertOn(LogLevel.FATAL) { log ->
+            println("CRITICAL ALERT: ${log.message}")
         }
 
-        alertOn(LogLevel.ERROR) {
-                log -> println("Error detected: ${log.message}")
+        alertOn(LogLevel.ERROR) { log ->
+            println("Error detected: ${log.message}")
         }
 
     }.start()

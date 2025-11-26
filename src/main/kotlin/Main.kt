@@ -12,6 +12,8 @@ class LogStormEngine {
     private var sourceFlow: Flow<String>? = null
     private var filterPredicates = mutableListOf<(LogEntry) -> Boolean>()
     private var alertActions = mutableListOf<(LogEntry) -> Unit>()
+    private var inspectActions = mutableListOf<(LogEntry, Int) -> Unit>()
+    var count = 0
 
     fun source(block: () -> Flow<String>) {
         this.sourceFlow = block()
@@ -27,17 +29,27 @@ class LogStormEngine {
         }
     }
 
+    fun inspect(action: (LogEntry, Int) -> Unit) {
+        inspectActions.add(action)
+    }
+
     suspend fun start() {
         val flow = this.sourceFlow ?: throw IllegalStateException("Source not configured")
 
         val combinedPredicate: (LogEntry) -> Boolean =
-            if (filterPredicates.isEmpty()) ({ true })                      // no filters => pass-through
+            if (filterPredicates.isEmpty()) ({ true })
             else ({ entry -> filterPredicates.all { it(entry) } })
 
         flow
             .mapNotNull { LogEntry.parse(it) }
+            .onEach { entry ->
+                count++
+                inspectActions.forEach { action -> action(entry, count) }
+            }
             .filter(combinedPredicate)
-            .onEach { entry -> alertActions.forEach { action -> action(entry) } }
+            .onEach { entry ->
+                alertActions.forEach { action -> action(entry) }
+            }
             .collect()
     }
 }
@@ -53,13 +65,12 @@ fun main(): Unit = runBlocking {
         source {
             generateLogStream(rate = 1_000.perSecond, duration = 10_000.ms)
         }
-
+        inspect { _, i -> if (i % 500 == 0) println("Processed $i logs") }
+        inspect { log, _ -> if (log.tag == "LocationManager") println(log) }
         filter { it.level >= LogLevel.WARN }
-
         alertOn(LogLevel.FATAL) { log ->
             println("CRITICAL ALERT: ${log.message}")
         }
-
         alertOn(LogLevel.ERROR) { log ->
             println("Error detected: ${log.message}")
         }
